@@ -80,11 +80,11 @@
     <!-- ===================== VISOR 3D ===================== -->
     <section class="viewport" id="viewport">
       <div class="vp-overlay vp-top">
-        <div class="seg seg-sm" id="segSource" role="radiogroup" aria-label="Ángulos mostrados">
-          <button role="radio" data-src="cmd" aria-checked="true">Comandado</button>
-          <button role="radio" data-src="real" aria-checked="false">Real</button>
+        <div class="vp-chips">
+          <span class="chip chip-real" title="Araña sólida: posición real que leen los motores"><i></i>Real</span>
+          <button class="chip chip-ghost" id="btnGhost" aria-pressed="true" title="Mostrar u ocultar el fantasma azul: ángulos comandados a los motores"><i></i>Comandado</button>
+          <span class="sim-badge" id="simBadge" hidden title="Los motores sin conectar se simulan: el fantasma azul (comandado) responde a las órdenes sin robot">SIMULACIÓN</span>
         </div>
-        <span class="sim-badge" id="simBadge" hidden title="Los motores sin conectar se simulan: el gemelo 'Comandado' responde a las órdenes sin robot">SIMULACIÓN</span>
         <button class="btn btn-ghost btn-sm" id="btnView" title="Restablecer cámara">⟲ Vista</button>
       </div>
       <div class="vp-loading" id="vpLoading">Cargando modelo…</div>

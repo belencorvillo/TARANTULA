@@ -86,8 +86,15 @@ spider.onLegClick = (leg) => { $('#ikPanel').open = true; selectLeg(leg); };
 window.spider = spider; // acceso desde la consola del navegador (depuración / calibración)
 $('#btnView').onclick = () => spider.resetView();
 
-let angleSource = 'cmd';
-segmented($('#segSource'), b => { angleSource = b.dataset.src; });
+// Fantasma azul (comandado) superpuesto a la araña real. Se recuerda entre sesiones.
+const btnGhost = $('#btnGhost');
+function setGhost(on) {
+  btnGhost.setAttribute('aria-pressed', String(on));
+  spider.ready.then(() => spider.setGhostVisible(on));
+  try { localStorage.setItem('tarantula.ghost', on ? '1' : '0'); } catch {}
+}
+btnGhost.onclick = () => setGhost(btnGhost.getAttribute('aria-pressed') !== 'true');
+setGhost((() => { try { return localStorage.getItem('tarantula.ghost') !== '0'; } catch { return true; } })());
 
 // ======================================================================
 // Estado entrante
@@ -115,11 +122,9 @@ function onState(s) {
 
   // Ángulos para el 3D
   const byId = Object.fromEntries(s.motors.map(m => [m.id, m]));
-  const angles = [1, 2, 3, 4].map(l => [1, 2, 3].map(j => {
-    const m = byId[l * 10 + j];
-    return m ? (angleSource === 'cmd' ? m.cmd : m.pos) : 0;
-  }));
-  spider.setJointAngles(angles);
+  const anglesOf = key => [1, 2, 3, 4].map(l => [1, 2, 3].map(j => byId[l * 10 + j]?.[key] ?? 0));
+  spider.setJointAngles(anglesOf('pos'));   // araña sólida = real
+  spider.setGhostAngles(anglesOf('cmd'));   // fantasma azul = comandado
   spider.setBodyPose(s.body);
   spider.setGrounded(s.grounded);
   renderMotors(s);
@@ -163,7 +168,8 @@ function renderMotors(s) {
     if (!row) continue;
     row.classList.toggle('online', m.online);
     row.classList.toggle('active', m.active);
-    $('b', row).textContent = (m.online || m.active) ?`${(angleSource === 'cmd' && m.active ? m.cmd : m.pos).toFixed(1)}°` : '—';
+    $('b', row).textContent = (m.online || m.active) ? `${m.pos.toFixed(1)}°` : '—';
+    row.title = m.active ? `Real ${m.pos.toFixed(1)}° · comandado ${m.cmd.toFixed(1)}°` : '';
     $('em', row).textContent = stiffLabel(m);
   }
   $$('.leg-card').forEach((c, i) => {

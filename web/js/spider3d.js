@@ -23,6 +23,11 @@ export class Spider3D {
     this.legs = [];
     this.target = Array.from({ length: 4 }, () => [0, 20, -100]); // grados
     this.current = this.target.map(a => [...a]);
+    // Fantasma azul: ángulos comandados superpuestos a los reales
+    this.ghostTarget = this.target.map(a => [...a]);
+    this.ghostCurrent = this.target.map(a => [...a]);
+    this.ghostLegs = [];
+    this.ghostVisible = true;
     this.bodyTarget = { x: 0, y: 0, z: 0, roll: 0, pitch: 0, yaw: 0 };
     this.body = { ...this.bodyTarget };
     this.grounded = [false, false, false, false];
@@ -98,6 +103,17 @@ export class Spider3D {
     this.bodyGroup.rotation.order = 'ZYX';
     this.root.add(this.bodyGroup);
 
+    // Fantasma (comandado): robot completo aparte, con su propio cuerpo y su propio
+    // apoyo en el suelo, porque con otros ángulos el cuerpo queda a otra altura.
+    this.ghostRoot = new THREE.Group();
+    this.ghostRoot.scale.y = -1;
+    scene.add(this.ghostRoot);
+    this.ghostBodyGroup = new THREE.Group();
+    this.ghostBodyGroup.rotation.order = 'ZYX';
+    this.ghostRoot.add(this.ghostBodyGroup);
+    this.ghostGroundOffset = 0.15;
+    this.ghostOpacity = 0;
+
     const gltf = await new GLTFLoader().loadAsync('models/tarantula.glb');
     const parts = Object.fromEntries(gltf.scene.children.map(n => [n.name, n]));
 
@@ -117,23 +133,55 @@ export class Spider3D {
     body.position.set(0, 0, 0);
     this.bodyGroup.add(body);
 
-    const footGeo = new THREE.RingGeometry(0.018, 0.026, 40);
-    for (let i = 0; i < 4; i++) {
+    // Fantasma: dos pasadas por pieza. La primera sólo escribe profundidad y la
+    // segunda pinta el azul encima, así se ve una única capa limpia (sin las caras
+    // internas de las piezas transparentes superpuestas).
+    const ghostDepth = new THREE.MeshBasicMaterial({
+      colorWrite: false, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const ghostColor = this.ghostMat = new THREE.MeshStandardMaterial({
+      color: 0x3f86ff, emissive: 0x2563ff, emissiveIntensity: 0.8, roughness: 0.35, metalness: 0,
+      transparent: true, opacity: 0.42, depthWrite: false, depthFunc: THREE.LessEqualDepth,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const ghost = (src) => {
+      const g = src.clone(true);
+      const meshes = [];
+      g.traverse(o => { if (o.isMesh) meshes.push(o); });
+      for (const o of meshes) {
+        o.material = ghostColor;
+        o.castShadow = o.receiveShadow = false;
+        o.renderOrder = 2;
+        const d = new THREE.Mesh(o.geometry, ghostDepth);
+        d.renderOrder = 1;
+        o.add(d);
+      }
+      return g;
+    };
+
+    // Cadena de una pata: base -> coxa (q1) -> cadera (q2) -> rodilla (q3) -> pie
+    const buildLeg = (i, make, parent) => {
       const base = new THREE.Group();
       base.position.set(R_HIP * Math.cos(LEG_THETA[i]), R_HIP * Math.sin(LEG_THETA[i]), 0);
       base.rotation.z = LEG_THETA[i];
-      this.bodyGroup.add(base);
+      parent.add(base);
 
       const coxaJ = new THREE.Group(); base.add(coxaJ);
       const hipJ = new THREE.Group(); hipJ.position.x = L1; coxaJ.add(hipJ);
       const kneeJ = new THREE.Group(); kneeJ.position.x = L2; hipJ.add(kneeJ);
       const foot = new THREE.Object3D(); foot.position.x = L3; kneeJ.add(foot);
 
-      const meshes = [parts.coxa, parts.femur, parts.tibia].map(p => prep(p.clone(true)));
-      meshes[0].position.set(0, 0, 0); coxaJ.add(meshes[0]);
-      meshes[1].position.set(0, 0, 0); hipJ.add(meshes[1]);
-      meshes[2].position.set(0, 0, 0); kneeJ.add(meshes[2]);
+      const meshes = [parts.coxa, parts.femur, parts.tibia].map(make);
+      meshes.forEach(m => m.position.set(0, 0, 0));
+      coxaJ.add(meshes[0]); hipJ.add(meshes[1]); kneeJ.add(meshes[2]);
+      return { coxaJ, hipJ, kneeJ, foot, meshes };
+    };
+
+    this.ghostBodyGroup.add(ghost(parts.body.clone()));
+
+    const footGeo = new THREE.RingGeometry(0.018, 0.026, 40);
+    for (let i = 0; i < 4; i++) {
+      const { coxaJ, hipJ, kneeJ, foot, meshes } = buildLeg(i, p => prep(p.clone(true)), this.bodyGroup);
       meshes.forEach(m => m.traverse(o => { if (o.isMesh) o.userData.leg = i; }));
+      this.ghostLegs.push(buildLeg(i, ghost, this.ghostBodyGroup));
 
       // Anillo de apoyo bajo el pie (en el suelo, fuera de la jerarquía)
       const ring = new THREE.Mesh(footGeo, new THREE.MeshBasicMaterial({ color: 0x7ee2a8, transparent: true, opacity: 0, depthWrite: false }));
@@ -174,6 +222,11 @@ export class Spider3D {
   setJointAngles(angles) {
     angles.forEach((a, i) => { if (a) this.target[i] = a.map(v => (Number.isFinite(v) ? v : 0)); });
   }
+  /** Ángulos comandados (fantasma azul), misma convención que setJointAngles */
+  setGhostAngles(angles) {
+    angles.forEach((a, i) => { if (a) this.ghostTarget[i] = a.map(v => (Number.isFinite(v) ? v : 0)); });
+  }
+  setGhostVisible(v) { this.ghostVisible = !!v; }
   setBodyPose(p) { Object.assign(this.bodyTarget, p); }
   setGrounded(g) { this.grounded = g; }
   setHighlight(legId) {
@@ -194,7 +247,10 @@ export class Spider3D {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     const k = 1 - Math.exp(-dt * 18); // suavizado (~55 ms) para ocultar el muestreo de la red
     for (let i = 0; i < 4; i++)
-      for (let j = 0; j < 3; j++) this.current[i][j] += (this.target[i][j] - this.current[i][j]) * k;
+      for (let j = 0; j < 3; j++) {
+        this.current[i][j] += (this.target[i][j] - this.current[i][j]) * k;
+        this.ghostCurrent[i][j] += (this.ghostTarget[i][j] - this.ghostCurrent[i][j]) * k;
+      }
     for (const key in this.body) this.body[key] += (this.bodyTarget[key] - this.body[key]) * k;
 
     // Cadena cinemática (rotaciones como en Leg::forwardKinematics)
@@ -204,21 +260,48 @@ export class Spider3D {
       l.hipJ.rotation.y = -q2 * DEG;
       l.kneeJ.rotation.y = -q3 * DEG;
     });
+    this.ghostLegs.forEach((l, i) => {
+      const [q1, q2, q3] = this.ghostCurrent[i];
+      l.coxaJ.rotation.z = q1 * DEG;
+      l.hipJ.rotation.y = -q2 * DEG;
+      l.kneeJ.rotation.y = -q3 * DEG;
+    });
+    // La postura del cuerpo es la comandada en ambos (no hay IMU que dé la real)
     const b = this.body;
-    this.bodyGroup.position.set(b.x / 1000, b.y / 1000, b.z / 1000);
-    this.bodyGroup.rotation.set(b.roll * DEG, b.pitch * DEG, b.yaw * DEG);
-
-    // Apoyar el robot en el suelo: el punto más bajo (pie o panza) toca z = 0
-    this.root.position.z = 0;
-    this.root.updateMatrixWorld(true);
-    const v = new THREE.Vector3();
-    let minZ = Infinity;
-    const feet = this.legs.map(l => { l.foot.getWorldPosition(v); minZ = Math.min(minZ, v.z - FOOT_RADIUS); return v.clone(); });
-    for (const [x, y] of [[0.13, 0.13], [0.13, -0.13], [-0.13, 0.13], [-0.13, -0.13]]) {
-      v.set(x, y, BODY_BOTTOM_Z); this.bodyGroup.localToWorld(v); minZ = Math.min(minZ, v.z);
+    for (const g of [this.bodyGroup, this.ghostBodyGroup]) {
+      g.position.set(b.x / 1000, b.y / 1000, b.z / 1000);
+      g.rotation.set(b.roll * DEG, b.pitch * DEG, b.yaw * DEG);
     }
-    this.groundOffset += (-minZ - this.groundOffset) * k;
-    this.root.position.z = this.groundOffset;
+
+    // Apoyar cada robot en el suelo: su punto más bajo (pie o panza) toca z = 0
+    const ground = (root, bodyGroup, legs, offset) => {
+      root.position.z = 0;
+      root.updateMatrixWorld(true);
+      const v = new THREE.Vector3();
+      let minZ = Infinity;
+      const feet = legs.map(l => { l.foot.getWorldPosition(v); minZ = Math.min(minZ, v.z - FOOT_RADIUS); return v.clone(); });
+      for (const [x, y] of [[0.13, 0.13], [0.13, -0.13], [-0.13, 0.13], [-0.13, -0.13]]) {
+        v.set(x, y, BODY_BOTTOM_Z); bodyGroup.localToWorld(v); minZ = Math.min(minZ, v.z);
+      }
+      offset += (-minZ - offset) * k;
+      root.position.z = offset;
+      return { feet, offset };
+    };
+    const real = ground(this.root, this.bodyGroup, this.legs, this.groundOffset);
+    this.groundOffset = real.offset;
+    const feet = real.feet;
+    this.ghostGroundOffset = ground(this.ghostRoot, this.ghostBodyGroup, this.ghostLegs, this.ghostGroundOffset).offset;
+
+    // El fantasma se desvanece cuando coincide con la araña real (así ésta se ve
+    // tal cual) y aparece en cuanto el comandado se separa unos grados del real.
+    let diff = Math.abs(this.ghostGroundOffset - this.groundOffset) / 0.002; // 2 mm ~ 1°
+    for (let i = 0; i < 4; i++)
+      for (let j = 0; j < 3; j++) diff = Math.max(diff, Math.abs(this.ghostCurrent[i][j] - this.current[i][j]));
+    const t = Math.min(Math.max((diff - 1) / 3, 0), 1);   // 1° -> invisible, 4° -> entero
+    const tgtOpacity = this.ghostVisible ? t * t * (3 - 2 * t) : 0;
+    this.ghostOpacity += (tgtOpacity - this.ghostOpacity) * k;
+    this.ghostMat.opacity = 0.42 * this.ghostOpacity;
+    this.ghostRoot.visible = this.ghostOpacity > 0.01;
 
     // Anillos de apoyo
     this.legs.forEach((l, i) => {

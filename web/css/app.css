@@ -368,3 +368,24 @@ body.readonly #pillWs:hover { border-color: var(--warn); color: var(--text); }
   .viewport { height: 60vh; order: -1; }
   .panel-col { overflow: visible; border: 0 !important; }
 }
+
+/* ---------------- Leyenda real / fantasma (visor 3D) ---------------- */
+.vp-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  border: 1px solid var(--line-2);
+  color: var(--text);
+  font: 600 12px var(--font);
+  backdrop-filter: blur(6px);
+}
+.chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.chip-real i { background: #0b0c0f; border: 1px solid #8a93a4; }
+.chip-ghost { cursor: pointer; }
+.chip-ghost i { background: rgba(77, 141, 255, .45); border: 1px solid #4d8dff; box-shadow: 0 0 7px #4d8dff; }
+.chip-ghost:hover { border-color: #4d8dff; }
+.chip-ghost[aria-pressed=false] { color: var(--muted); }
+.chip-ghost[aria-pressed=false] i { background: transparent; border-style: dashed; box-shadow: none; }
+.chip-ghost:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
